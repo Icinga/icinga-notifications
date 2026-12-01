@@ -382,7 +382,9 @@ a `state` object. See [Channel State](#channel-state) for how to use it.
 If the channel is unable to send a notification, an `error` response must be replied with the appropriate error code
 and message. This may be due to channel-specific reasons, such as an email channel where the SMTP server is unavailable,
 or if the channel is missing required configuration values. The error message is stored in the notification history,
-so it should be meaningful to the user.
+and Icinga Notifications Web displays it prominently with the failed notification, separately from any other details.
+Since this is usually the first thing a user sees when investigating why a notification was not delivered, the message
+should be meaningful to them, for example by saying what went wrong and, if possible, how to fix it.
 
 On success, the `result` may either be JSON `null` or a
 [`DeliveryResult`](https://pkg.go.dev/github.com/icinga/icinga-go-library/notifications/plugin#DeliveryResult)
@@ -503,11 +505,8 @@ The supported types are:
 - url: The detail is a clickable link and will be displayed as such. The `value` field must be an absolute `http`
   or `https` URL. If the optional `anchor_text` field is set, it will be used as the link text instead of the URL.
 - datetime: The detail is a date and time in ISO 8601 format and will be displayed as such.
-- error: The detail is an error message and may be highlighted, e.g., with a red background or an error icon.
-  Icinga Notifications uses this type itself to record why a delivery failed. Plugins may use it to report
-  non-fatal problems of an otherwise successful delivery, such as a warning from an external system.
-  Icinga Notifications Web only treats such a detail as the reason for a failed delivery if the notification
-  state is failed, and it is the first detail in the list. Otherwise, it is displayed like any other detail.
+- error: The detail is plain text describing a non-fatal problem of an otherwise successful delivery, such as
+  a warning from an external system, and is displayed as such.
 
 The serialized `details` must not exceed 1 MiB. Larger details are discarded with a logged warning, but the
 notification itself is still considered successful. For example, a channel creating tickets in an external system
