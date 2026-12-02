@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ type Webhook struct {
 	RequestHeadersTemplate string `json:"request_headers_template"`
 	RequestBodyTemplate    string `json:"request_body_template"`
 	ResponseStatusCodes    string `json:"response_status_codes"`
+	ProxyUrl               string `json:"proxy_url"`
 	TlsConfig              bool   `json:"tls_config"`
 	TlsServerName          string `json:"tls_server_name"`
 	TlsCert                string `json:"tls_cert"`
@@ -124,6 +126,18 @@ func (ch *Webhook) GetInfo() *plugin.Info {
 			},
 			Default:  "200",
 			Required: true,
+		},
+		{
+			Name: "proxy_url",
+			Type: "string",
+			Label: map[string]string{
+				"en_US": "Proxy URL",
+				"de_DE": "Proxy-URL",
+			},
+			Help: map[string]string{
+				"en_US": "If set, send the web request through this HTTP proxy, e.g., http://proxy.example.com. Otherwise, the HTTP_PROXY, HTTPS_PROXY and NO_PROXY environment variables are used.",
+				"de_DE": "Wenn gesetzt, die Anfrage über diesen HTTP-Proxy senden, z.B.: http://proxy.example.com. Ansonsten werden die Env Variablen HTTP_PROXY, HTTPS_PROXY und NO_PROXY verwendet.",
+			},
 		},
 		{
 			Name: "tls_config",
@@ -283,21 +297,34 @@ func (ch *Webhook) SetConfig(jsonStr json.RawMessage) error {
 		tmpWh.respStatusCodes[i] = respStatusCode
 	}
 
-	if tmpWh.TlsConfig {
-		baseTlsConf := config.TLS{
-			Enable:   true,
-			Cert:     tmpWh.TlsCert,
-			Key:      tmpWh.TlsKey,
-			Ca:       tmpWh.TlsCa,
-			Insecure: tmpWh.TlsInsecure,
-		}
-		tlsConf, err := baseTlsConf.MakeConfig(tmpWh.TlsServerName)
-		if err != nil {
-			return fmt.Errorf("cannot create TLS configuration: %w", err)
+	if tmpWh.TlsConfig || tmpWh.ProxyUrl != "" {
+		httpTransport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert
+
+		if tmpWh.TlsConfig {
+			baseTlsConf := config.TLS{
+				Enable:   true,
+				Cert:     tmpWh.TlsCert,
+				Key:      tmpWh.TlsKey,
+				Ca:       tmpWh.TlsCa,
+				Insecure: tmpWh.TlsInsecure,
+			}
+			tlsConf, err := baseTlsConf.MakeConfig(tmpWh.TlsServerName)
+			if err != nil {
+				return fmt.Errorf("cannot create TLS configuration: %w", err)
+			}
+
+			httpTransport.TLSClientConfig = tlsConf
 		}
 
-		httpTransport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert
-		httpTransport.TLSClientConfig = tlsConf
+		if tmpWh.ProxyUrl != "" {
+			proxyUrl, err := url.Parse(tmpWh.ProxyUrl)
+			if err != nil {
+				return fmt.Errorf("cannot parse Proxy URL: %w", err)
+			}
+
+			httpTransport.Proxy = http.ProxyURL(proxyUrl)
+		}
+
 		tmpWh.httpTransport = httpTransport
 	} else {
 		tmpWh.httpTransport = http.DefaultTransport
@@ -311,6 +338,7 @@ func (ch *Webhook) SetConfig(jsonStr json.RawMessage) error {
 	ch.RequestHeadersTemplate = tmpWh.RequestHeadersTemplate
 	ch.RequestBodyTemplate = tmpWh.RequestBodyTemplate
 	ch.ResponseStatusCodes = tmpWh.ResponseStatusCodes
+	ch.ProxyUrl = tmpWh.ProxyUrl
 	ch.TlsConfig = tmpWh.TlsConfig
 	ch.TlsServerName = tmpWh.TlsServerName
 	ch.TlsCert = tmpWh.TlsCert
