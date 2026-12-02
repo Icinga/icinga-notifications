@@ -502,6 +502,7 @@ CREATE TABLE notification_history (
     incident_closed enum('n', 'y') NOT NULL DEFAULT 'n',  -- Indicates whether the incident was closed at the time of the notification.
 
     delivery_result mediumtext, -- The result of the notification delivery attempt (if any) as a JSON string.
+    error text, -- The reason why "state" is set to "failed", null otherwise.
 
     CONSTRAINT pk_notification_history PRIMARY KEY (id),
     CONSTRAINT ck_notification_history_state_notnull CHECK (state IS NOT NULL),
@@ -567,4 +568,4 @@ CREATE TABLE notifications_schema (
     CONSTRAINT uk_notifications_schema_version UNIQUE (version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
-INSERT INTO notifications_schema(version, timestamp) VALUES('v1.0.0-2', UNIX_TIMESTAMP() * 1000);
+INSERT INTO notifications_schema(version, timestamp) VALUES('v1.0.0-3', UNIX_TIMESTAMP() * 1000);

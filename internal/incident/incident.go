@@ -1054,21 +1054,19 @@ func (i *Incident) notifyContact(
 			zap.Error(err))
 
 		notification.State = NotificationStateFailed
-		var detail plugin.DeliveryDetail
+		var errStr string
+		// Cut down the error message to keep it at a reasonable size.
+		// The 64KiB limit corresponds to the MySQL max length of the "text" type.
+		const errLimit = 64*1024 - 1
 		if rpcErr, ok := errors.AsType[*jsonrpc.Error](err); ok {
-			// Cut down the error message to keep the delivery result at a reasonable size.
-			// The number 1024 is arbitrary and can be adjusted as needed.
-			detail.Value = libutils.EllipsizeBytes(rpcErr.Message, plugin.MaxDeliveryResultSize-1024)
+			errStr = libutils.EllipsizeBytes(rpcErr.Message, errLimit)
 		} else {
-			// See above for the reason of the 1024 bytes reserved.
-			detail.Value = libutils.EllipsizeBytes(err.Error(), plugin.MaxDeliveryResultSize-1024)
+			errStr = libutils.EllipsizeBytes(err.Error(), errLimit)
 		}
-		if detail.Value != "" {
-			detail.Type = "error"
-			detail.Label = "Transmission Error"
-			// Prepend the error detail, so that it stays the most prominent entry in the delivery result.
-			details = append([]plugin.DeliveryDetail{detail}, details...)
+		if errStr == "" {
+			errStr = "transmission failed for unknown reasons."
 		}
+		notification.HistoryEntry.Error = types.MakeString(errStr)
 	} else {
 		i.logger.Infow("Successfully sent notification", zap.String("type", ch.Type), zap.Stringer("contact", contact))
 

@@ -557,6 +557,7 @@ CREATE TABLE notification_history (
     incident_closed boolenum NOT NULL DEFAULT 'n', -- Indicates whether the incident was closed at the time of the notification.
 
     delivery_result text, -- The result of the notification delivery attempt (if any) as a JSON string.
+    error text, -- The reason why "state" is set to "failed", null otherwise.
 
     CONSTRAINT pk_notification_history PRIMARY KEY (id),
     CONSTRAINT fk_notification_history_object_id FOREIGN KEY (object_id) REFERENCES object(id)
@@ -627,4 +628,4 @@ CREATE TABLE notifications_schema (
     CONSTRAINT uk_notifications_schema_version UNIQUE (version)
 );
 
-INSERT INTO notifications_schema(version, timestamp) VALUES('v1.0.0-2', EXTRACT(EPOCH from NOW()) * 1000);
+INSERT INTO notifications_schema(version, timestamp) VALUES('v1.0.0-3', EXTRACT(EPOCH from NOW()) * 1000);
