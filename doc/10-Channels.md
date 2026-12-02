@@ -52,6 +52,16 @@ In each update, `message.chat.id` is the chat ID to configure.
 
 A group can be notified the same way: add the bot to the group, post a message there, and use the group's chat ID.
 
+### Using the Channel Wrapper
+
+A channel doesn't have to be a program implementing the protocol described below. With the
+[channel wrapper](11-Channel-Wrapper.md), a channel is a YAML file that defines the configuration options and a
+command to run for each notification, with arguments and environment variables rendered from the channel
+configuration and the notification. The wrapper implements the protocol and validates the configuration.
+
+Write a channel plugin instead if the channel needs anything the wrapper doesn't support, such as
+[channel state](#channel-state), [delivery details](#delivery-details), or a persistent connection.
+
 ## Technical Channel Description
 
 Channel plugins are independent processes that run continuously, started and supervised by Icinga Notifications.
@@ -361,7 +371,7 @@ The `SendNotification` method requests the channel to dispatch notifications.
 
 Within the request's `params`, a JSON object representing a
 [`NotificationRequest`](https://pkg.go.dev/github.com/icinga/icinga-go-library/notifications/plugin#NotificationRequest)
-is passed.
+is passed. Its `payload` is described in [Notification Payload](#notification-payload).
 
 The `incident` field is only set when the notification relates to an incident. That is the case if:
 
@@ -477,6 +487,78 @@ object with the following optional fields:
 
     A channel that neither needs state nor has details to report can simply reply with `"result": null` instead
     of a `DeliveryResult` object.
+
+### Notification Payload
+
+For request version 1, the `payload` of a [`SendNotification` request](#sendnotification) is a JSON object according
+to the [`PayloadV1` type](https://pkg.go.dev/github.com/icinga/icinga-go-library/notifications/plugin#PayloadV1).
+Its fields and nested objects are described below. Fields marked as optional are omitted from the JSON entirely
+if they are empty, rather than set to `null`.
+
+| Field    | Type                  | Description                                                                                                      |
+| -------- | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| contact  | [Contact](#contact)   | The contact to notify.                                                                                           |
+| object   | [Object](#object)     | The object the notification is about.                                                                            |
+| incident | [Incident](#incident) | The incident the notification relates to, or `null` if there is none, see [SendNotification](#sendnotification). |
+| event    | [Event](#event)       | The event that caused the notification.                                                                          |
+| summary  | String                | A single-line summary of the notification, pre-formatted by Icinga Notifications, e.g. for an email subject.     |
+| body     | String                | A multi-line notification text, pre-formatted by Icinga Notifications, e.g. for an email body.                   |
+| state    | [State](#state)       | **Optional.** The [Channel State](#channel-state) for this incident and contact.                                 |
+
+#### Contact
+
+| Field     | Type                         | Description                                                                                                                  |
+| --------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| full_name | String                       | The contact's full name.                                                                                                     |
+| addresses | Array of [Address](#address) | The contact's addresses whose type matches the channel plugin type. May be empty, see [SendNotification](#sendnotification). |
+
+#### Address
+
+| Field   | Type   | Description                                                   |
+| ------- | ------ | ------------------------------------------------------------- |
+| type    | String | The address type, i.e. the channel plugin type, e.g. `email`. |
+| address | String | The address itself, e.g. an email address.                    |
+
+#### Object
+
+| Field   | Type             | Description                                                                                                        |
+| ------- | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| name    | String           | The object's name, depending on its source. For Icinga 2, it is `host` for hosts and `host: service` for services. |
+| url     | String           | A URL pointing to the object, e.g. in Icinga Web.                                                                  |
+| sources | Array of Strings | The names of all sources the object has been observed from.                                                        |
+| tags    | Object           | The tags identifying the object, mapping tag names to string values.                                               |
+
+#### Incident
+
+| Field            | Type    | Description                                                                                          |
+| ---------------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| severity         | String  | The incident's current severity, one of `ok`, `warning`, `error` and `critical`.                     |
+| muted            | Boolean | Whether the incident is muted.                                                                       |
+| muted_reason     | String  | **Optional.** Why the incident is muted. Only set for muted incidents.                               |
+| recovered        | Boolean | Whether the incident is recovered with this notification's event.                                    |
+| recovered_at     | String  | **Optional.** When the incident was recovered, in RFC 3339 format. Only set for recovered incidents. |
+| message          | String  | The message of the latest event that affected the incident, e.g. the check output.                   |
+| summary          | String  | The single-line summary of the latest event that affected the incident.                              |
+| started_at       | String  | When the incident was opened, in [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) format.          |
+| managed          | Boolean | Whether the incident has a manager assigned.                                                         |
+| managed_by       | String  | **Optional.** The display name of the incident's manager. Only set if `managed` is `true`.           |
+| opened_by_source | String  | The name of the source whose event opened the incident.                                              |
+
+#### Event
+
+| Field   | Type   | Description                                                                                              |
+| ------- | ------ | -------------------------------------------------------------------------------------------------------- |
+| type    | String | **Optional.** The kind of event, e.g. `downtime_start`. Only set for events that don't affect incidents. |
+| time    | String | When the event occurred, in RFC 3339 format.                                                             |
+| summary | String | A single-line description of the event.                                                                  |
+| message | String | The event's message, e.g. the check output for Icinga 2 objects.                                         |
+
+#### State
+
+| Field     | Type   | Description                                                        |
+| --------- | ------ | ------------------------------------------------------------------ |
+| state_key | String | The UUID identifying the state. Must not be changed by the plugin. |
+| value     | String | The stored state, or an empty string if none has been stored yet.  |
 
 ### Delivery Details
 
@@ -607,6 +689,8 @@ don't need to clean up after themselves.
 
     Icinga Notifications comes with a Webhook channel plugin.
     Consider using this channel if your transport uses HTTP instead of writing a custom channel.
+    If your transport is available as a command line tool or script, the
+    [channel wrapper](11-Channel-Wrapper.md) lets you create a channel from a YAML file without writing any code.
 
 !!! tip
 

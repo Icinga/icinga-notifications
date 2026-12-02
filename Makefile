@@ -19,6 +19,7 @@ all:
 		-trimpath \
 		-ldflags "-X '$(pkg).LibExecDir=$(libexecdir)' -X '$(pkg).SysConfDir=$(sysconfdir)'" \
 		./cmd/icinga-notifications
+	go build -o $(builddir)/ -trimpath ./cmd/channel-wrapper
 	go build \
 		-o $(builddir)/channels \
 		-trimpath \
@@ -33,6 +34,8 @@ install:
 	install -m644 config.example.yml $(DESTDIR)$(sysconfdir)/icinga-notifications/config.yml
 	@# dameon
 	install -D $(builddir)/icinga-notifications $(DESTDIR)$(sbindir)/icinga-notifications
+	@# channel wrapper
+	install -D $(builddir)/channel-wrapper $(DESTDIR)$(libexecdir)/icinga-notifications/channel-wrapper
 	@# channels
 	install -d $(DESTDIR)$(libexecdir)/icinga-notifications/channels
 	install $(builddir)/channels/* $(DESTDIR)$(libexecdir)/icinga-notifications/channels/
