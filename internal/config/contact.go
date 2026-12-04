@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/icinga/icinga-notifications/internal/recipient"
@@ -28,7 +27,7 @@ func (r *RuntimeConfig) applyPendingContacts() {
 		func(newElement *recipient.Address) error {
 			contact, ok := r.Contacts[newElement.ContactID]
 			if !ok {
-				return fmt.Errorf("contact address refers unknown contact %d", newElement.ContactID)
+				return newUnknownRefError("contact address refers unknown contact %d", newElement.ContactID)
 			}
 
 			contact.Addresses = append(contact.Addresses, newElement)
