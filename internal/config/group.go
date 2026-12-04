@@ -26,12 +26,12 @@ func (r *RuntimeConfig) applyPendingGroups() {
 		func(newElement *recipient.GroupMember) error {
 			group, ok := r.Groups[newElement.GroupId]
 			if !ok {
-				return fmt.Errorf("group member refers unknown group %d", newElement.GroupId)
+				return fmt.Errorf("group member refers unknown group %d: %w", newElement.GroupId, errUnknownRef)
 			}
 
 			contact, ok := r.Contacts[newElement.ContactId]
 			if !ok {
-				return fmt.Errorf("group member refers unknown contact %d", newElement.ContactId)
+				return fmt.Errorf("group member refers unknown contact %d: %w", newElement.ContactId, errUnknownRef)
 			}
 
 			group.Members = append(group.Members, contact)

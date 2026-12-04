@@ -38,7 +38,7 @@ func (r *RuntimeConfig) applyPendingRules() {
 			if newElement.TimePeriodID.Valid {
 				tp, ok := r.TimePeriods[newElement.TimePeriodID.Int64]
 				if !ok {
-					return fmt.Errorf("rule refers unknown time period %d", newElement.TimePeriodID.Int64)
+					return fmt.Errorf("rule refers unknown time period %d: %w", newElement.TimePeriodID.Int64, errUnknownRef)
 				}
 				newElement.TimePeriod = tp
 			}
@@ -59,7 +59,7 @@ func (r *RuntimeConfig) applyPendingRules() {
 			if curElement.TimePeriodID.Valid {
 				tp, ok := r.TimePeriods[curElement.TimePeriodID.Int64]
 				if !ok {
-					return fmt.Errorf("rule refers unknown time period %d", curElement.TimePeriodID.Int64)
+					return fmt.Errorf("rule refers unknown time period %d: %w", curElement.TimePeriodID.Int64, errUnknownRef)
 				}
 				curElement.TimePeriod = tp
 			} else {
@@ -102,7 +102,7 @@ func (r *RuntimeConfig) applyPendingRules() {
 		func(newElement *rule.Entry) error {
 			elementRule, ok := r.Rules[newElement.RuleID]
 			if !ok {
-				return fmt.Errorf("rule entry refers unknown rule %d", newElement.RuleID)
+				return fmt.Errorf("rule entry refers unknown rule %d: %w", newElement.RuleID, errUnknownRef)
 			}
 
 			elementRule.Entries[newElement.ID] = newElement
@@ -139,12 +139,12 @@ func (r *RuntimeConfig) applyPendingRules() {
 		func(newElement *rule.EntryRecipient) error {
 			newElement.Recipient = r.GetRecipient(newElement.Key)
 			if newElement.Recipient == nil {
-				return fmt.Errorf("rule entry recipient is missing or unknown")
+				return fmt.Errorf("rule entry recipient is missing or unknown: %w", errUnknownRef)
 			}
 
 			re := r.GetRuleEntry(newElement.EntryID)
 			if re == nil {
-				return fmt.Errorf("rule entry recipient refers to unknown entry %d", newElement.EntryID)
+				return fmt.Errorf("rule entry recipient refers to unknown entry %d: %w", newElement.EntryID, errUnknownRef)
 			}
 			re.Recipients = append(re.Recipients, newElement)
 
