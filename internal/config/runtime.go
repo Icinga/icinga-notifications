@@ -193,23 +193,6 @@ func (r *RuntimeConfig) GetSourceFromCredentials(user, pass string, logger *logg
 	return src
 }
 
-// GetSourceByUsername looks up a Source by its listener username without verifying a password.
-//
-// This method is intended for connections over trusted transports such as Unix sockets, where the
-// transport itself provides the security guarantee that no password is required.
-func (r *RuntimeConfig) GetSourceByUsername(user string) *Source {
-	r.RLock()
-	defer r.RUnlock()
-
-	for _, src := range r.Sources {
-		if src.ListenerUsername.Valid && src.ListenerUsername.String == user {
-			return src
-		}
-	}
-
-	return nil
-}
-
 // GetSourceByClientCertSubject returns a *Source by the given certificate subject.
 func (r *RuntimeConfig) GetSourceByClientCertSubject(subject string) *Source {
 	r.RLock()
