@@ -13,28 +13,21 @@ neither removed nor changed in an incompatible way. Incompatible changes result 
 
 ## Authentication
 
-Icinga Notifications identifies the source of an HTTP API request differently depending on the transport used to
-reach the HTTP API:
+Every request must be authenticated as a source, regardless of the transport used to reach the HTTP API:
 
-- **TCP:** HTTP Basic Authentication is used; both the source's username and password must match the configured
-  credentials.
-- **TCP with TLS:** The source is identified by the Subject of a TLS client certificate signed by the CA, instead of
-  HTTP Basic Authentication. To submit this way, pass `--cacert ca.crt --cert client.crt --key client.key` to curl
-  and omit `-u`. If no matching source is found, the request is rejected.
-- **Unix socket:** The caller is identified automatically by their OS user; no HTTP Basic Auth or password is
-  involved. To submit this way, pass `--unix-socket /run/icinga/icinga-notifications.sock` to curl and omit `-u`.
-  curl must be executed as a user which is configured as the `listener_username` of a source.
+- **HTTP Basic Authentication:** Both the source's username and password must match the configured credentials.
+  To submit this way, pass `-u 'username:password'` to curl.
+- **TLS client certificate:** The source is identified by the Subject of a TLS client certificate signed by the CA,
+  instead of HTTP Basic Authentication. To submit this way, pass `--cacert ca.crt --cert client.crt --key client.key`
+  to curl and omit `-u`. If no matching source is found, the request is rejected. As this requires TLS, it is only
+  available for the TCP listener.
 
-!!! important
-
-    A process connecting via the Unix socket can only submit events for sources whose configured
-    listener_username matches the process's OS username. Restrict socket access using `socket_mode` and
-    `socket_group` to limit which OS users can connect.
+Connecting via a Unix socket makes no difference: the source's credentials are required there as well. To submit this
+way, pass `--unix-socket /run/icinga/icinga-notifications.sock` to curl next to `-u`.
 
 These rules apply to the [Process Event](#process-event), [Incidents](#incidents), and
-[Notification History](#notification-history) endpoints. The [debug endpoints](#debugging-endpoints) use a separate,
-transport-independent authentication scheme: the `debug-password` must be supplied via HTTP Basic Authentication next
-to an arbitrary username, regardless of transport.
+[Notification History](#notification-history) endpoints. The [debug endpoints](#debugging-endpoints) use a separate
+authentication scheme: the `debug-password` must be supplied via HTTP Basic Authentication next to an arbitrary username.
 
 ## Response Format
 
@@ -614,8 +607,7 @@ $ curl -u 'example:insecureinsecure' 'http://localhost:5680/v1/notification-hist
 There are multiple endpoints for dumping specific configurations.
 All of them are prefixed by `/debug`.
 To use those, the `debug-password` must be set and supplied via [HTTP Basic Authentication](#authentication) next to an arbitrary username.
-Unlike event submission, the debug endpoints always require the password regardless of the transport; connecting via
-Unix socket does not bypass this check.
+The debug endpoints expect this password instead of a source's credentials and cannot be accessed with a TLS client certificate.
 
 ### Dump Config
 
