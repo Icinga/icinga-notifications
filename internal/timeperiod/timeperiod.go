@@ -167,7 +167,7 @@ func (e *Entry) Contains(t time.Time) bool {
 		return false
 	}
 
-	lastStart := e.rrule.Before(t, true)
+	lastStart := e.recurrenceBefore(t)
 	lastEnd := lastStart.Add(e.EndTime.Time().Sub(e.StartTime.Time()))
 	// Whether the date time is between the last recurrence start and the last recurrence end
 	return (t.Equal(lastStart) || t.After(lastStart)) && t.Before(lastEnd)
@@ -196,12 +196,52 @@ func (e *Entry) NextTransition(t time.Time) time.Time {
 		return time.Time{}
 	}
 
-	lastStart := e.rrule.Before(t, true)
+	lastStart := e.recurrenceBefore(t)
 	lastEnd := lastStart.Add(e.EndTime.Time().Sub(e.StartTime.Time()))
 	if (t.Equal(lastStart) || t.After(lastStart)) && t.Before(lastEnd) {
 		// Base time is after the last transition begin but before the last transition end
 		return lastEnd
 	}
 
-	return e.rrule.After(t, false)
+	return e.recurrenceAfter(t)
+}
+
+const maxZoneShift = 3 * time.Hour
+
+func (e *Entry) recurrenceBefore(t time.Time) time.Time {
+	for r := e.rrule.Before(t.Add(maxZoneShift), true); !r.IsZero(); r = e.rrule.Before(r, false) {
+		if first := firstInstance(r); !first.After(t) {
+			return first
+		}
+	}
+
+	return time.Time{}
+}
+func (e *Entry) recurrenceAfter(t time.Time) time.Time {
+	for r := e.rrule.After(t, false); !r.IsZero(); r = e.rrule.After(r, false) {
+		if first := firstInstance(r); first.After(t) {
+			return first
+		}
+	}
+
+	return time.Time{}
+}
+
+func firstInstance(t time.Time) time.Time {
+	zoneStart, _ := t.ZoneBounds()
+	if zoneStart.IsZero() {
+		return t
+	}
+
+	_, offset := t.Zone()
+	_, prevOffset := zoneStart.Add(-time.Nanosecond).Zone()
+	if prevOffset <= offset { // Clocks jumped forward or only the zone name changed, nothing is repeated
+		return t
+	}
+
+	if earlier := t.Add(-time.Duration(prevOffset-offset) * time.Second); earlier.Before(zoneStart) {
+		return earlier
+	}
+
+	return t
 }
