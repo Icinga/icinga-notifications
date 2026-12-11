@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/icinga/icinga-notifications/internal/rule"
@@ -38,7 +37,7 @@ func (r *RuntimeConfig) applyPendingRules() {
 			if newElement.TimePeriodID.Valid {
 				tp, ok := r.TimePeriods[newElement.TimePeriodID.Int64]
 				if !ok {
-					return fmt.Errorf("rule refers unknown time period %d", newElement.TimePeriodID.Int64)
+					return newUnknownRefError("rule refers unknown time period %d", newElement.TimePeriodID.Int64)
 				}
 				newElement.TimePeriod = tp
 			}
@@ -59,7 +58,7 @@ func (r *RuntimeConfig) applyPendingRules() {
 			if curElement.TimePeriodID.Valid {
 				tp, ok := r.TimePeriods[curElement.TimePeriodID.Int64]
 				if !ok {
-					return fmt.Errorf("rule refers unknown time period %d", curElement.TimePeriodID.Int64)
+					return newUnknownRefError("rule refers unknown time period %d", curElement.TimePeriodID.Int64)
 				}
 				curElement.TimePeriod = tp
 			} else {
@@ -102,7 +101,7 @@ func (r *RuntimeConfig) applyPendingRules() {
 		func(newElement *rule.Entry) error {
 			elementRule, ok := r.Rules[newElement.RuleID]
 			if !ok {
-				return fmt.Errorf("rule entry refers unknown rule %d", newElement.RuleID)
+				return newUnknownRefError("rule entry refers unknown rule %d", newElement.RuleID)
 			}
 
 			elementRule.Entries[newElement.ID] = newElement
@@ -139,12 +138,12 @@ func (r *RuntimeConfig) applyPendingRules() {
 		func(newElement *rule.EntryRecipient) error {
 			newElement.Recipient = r.GetRecipient(newElement.Key)
 			if newElement.Recipient == nil {
-				return fmt.Errorf("rule entry recipient is missing or unknown")
+				return newUnknownRefError("rule entry recipient is missing or unknown")
 			}
 
 			re := r.GetRuleEntry(newElement.EntryID)
 			if re == nil {
-				return fmt.Errorf("rule entry recipient refers to unknown entry %d", newElement.EntryID)
+				return newUnknownRefError("rule entry recipient refers to unknown entry %d", newElement.EntryID)
 			}
 			re.Recipients = append(re.Recipients, newElement)
 

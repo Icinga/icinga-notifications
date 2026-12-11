@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/icinga/icinga-notifications/internal/timeperiod"
@@ -26,7 +25,7 @@ func (r *RuntimeConfig) applyPendingTimePeriods() {
 		func(newElement *timeperiod.Entry) error {
 			period, ok := r.TimePeriods[newElement.TimePeriodID]
 			if !ok {
-				return fmt.Errorf("time period entry refers unknown time period %d", newElement.TimePeriodID)
+				return newUnknownRefError("time period entry refers unknown time period %d", newElement.TimePeriodID)
 			}
 
 			period.Entries = append(period.Entries, newElement)
@@ -35,7 +34,7 @@ func (r *RuntimeConfig) applyPendingTimePeriods() {
 			if newElement.RotationMemberID.Valid {
 				rotationMember, ok := r.scheduleRotationMembers[newElement.RotationMemberID.Int64]
 				if !ok {
-					return fmt.Errorf("time period entry refers unknown rotation member %d", newElement.RotationMemberID.Int64)
+					return newUnknownRefError("time period entry refers unknown rotation member %d", newElement.RotationMemberID.Int64)
 				}
 
 				rotationMember.TimePeriodEntries[newElement.ID] = newElement

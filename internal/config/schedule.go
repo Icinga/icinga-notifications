@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/icinga/icinga-notifications/internal/recipient"
@@ -31,7 +30,7 @@ func (r *RuntimeConfig) applyPendingSchedules() {
 		func(newElement *recipient.Rotation) error {
 			schedule, ok := r.Schedules[newElement.ScheduleID]
 			if !ok {
-				return fmt.Errorf("rotation refers to unknown schedule %d", newElement.ScheduleID)
+				return newUnknownRefError("rotation refers to unknown schedule %d", newElement.ScheduleID)
 			}
 
 			schedule.Rotations = append(schedule.Rotations, newElement)
@@ -70,7 +69,7 @@ func (r *RuntimeConfig) applyPendingSchedules() {
 		func(newElement *recipient.RotationMember) error {
 			rotation, ok := r.scheduleRotations[newElement.RotationID]
 			if !ok {
-				return fmt.Errorf("schedule rotation member refers unknown rotation %d", newElement.RotationID)
+				return newUnknownRefError("schedule rotation member refers unknown rotation %d", newElement.RotationID)
 			}
 
 			rotation.Members = append(rotation.Members, newElement)
@@ -79,14 +78,14 @@ func (r *RuntimeConfig) applyPendingSchedules() {
 			if newElement.ContactID.Valid {
 				newElement.Contact, ok = r.Contacts[newElement.ContactID.Int64]
 				if !ok {
-					return fmt.Errorf("schedule rotation member refers unknown contact %d", newElement.ContactID.Int64)
+					return newUnknownRefError("schedule rotation member refers unknown contact %d", newElement.ContactID.Int64)
 				}
 			}
 
 			if newElement.ContactGroupID.Valid {
 				newElement.ContactGroup, ok = r.Groups[newElement.ContactGroupID.Int64]
 				if !ok {
-					return fmt.Errorf("schedule rotation member refers unknown contact group %d", newElement.ContactGroupID.Int64)
+					return newUnknownRefError("schedule rotation member refers unknown contact group %d", newElement.ContactGroupID.Int64)
 				}
 			}
 
