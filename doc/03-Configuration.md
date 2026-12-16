@@ -42,8 +42,8 @@ Icinga Notifications can run a TCP listener, a Unix socket listener, or both sim
 When neither `address` nor `socket` is configured, the TCP listener defaults to `localhost:5680`.
 TLS options apply only to the TCP listener.
 
-When a Unix socket is configured, Icinga Notifications identifies connecting processes by their OS user,
-and matches the OS username against the source's configured username. No password or HTTP Basic Auth is involved.
+Sources must authenticate themselves on every transport, so a source connecting via the Unix socket has to send its
+username and password just like one connecting via TCP. See [Authentication](20-HTTP-API.md#authentication) for details.
 
 When TLS is enabled, sources can optionally be identified by a TLS client certificate's Subject
 instead of a username/password pair. To use this, configure a CA via `ca` so that client certificates
@@ -68,9 +68,8 @@ For environment variables, each option is prefixed with `ICINGA_NOTIFICATIONS_LI
 
 !!! important
 
-    The socket permissions restricts who can access the Unix socket.
-    A process can only submit events for sources whose configured listener_username matches the process's OS username.
-    So each source requires its own OS user; set `0600` (owner-only) would limit the socket to a single source.
+    The socket permissions restrict which OS users can connect to the Unix socket at all.
+    They are not a replacement for a source's credentials, which are required on this transport as well.
 
 ## Database Configuration
 

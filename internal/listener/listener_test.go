@@ -1,13 +1,12 @@
 package listener
 
 import (
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"os/user"
 	"strings"
 	"testing"
 	"time"
@@ -29,13 +28,22 @@ func TestListener(t *testing.T) {
 		t.Parallel()
 
 		l := makeTestListener(t, true, false)
-		src := l.runtimeConfig.Sources[1]
-		username := src.ListenerUsername.String
+
+		t.Run("Missing Credentials", func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			rw := httptest.NewRecorder()
+
+			l.ProcessEvent(rw, req)
+
+			assert.Equal(t, http.StatusUnauthorized, rw.Code)
+		})
 
 		t.Run("Invalid Method", func(t *testing.T) {
 			t.Parallel()
 
-			req := withPeerUsername(httptest.NewRequest(http.MethodGet, "/", nil), username)
+			req := makeAuthenticatedRequest(http.MethodGet, "/", nil)
 			rw := httptest.NewRecorder()
 
 			l.ProcessEvent(rw, req)
@@ -47,7 +55,7 @@ func TestListener(t *testing.T) {
 		t.Run("Invalid JSON", func(t *testing.T) {
 			t.Parallel()
 
-			req := withPeerUsername(httptest.NewRequest(http.MethodPost, "/", nil), username)
+			req := makeAuthenticatedRequest(http.MethodPost, "/", nil)
 			rw := httptest.NewRecorder()
 
 			l.ProcessEvent(rw, req)
@@ -56,7 +64,7 @@ func TestListener(t *testing.T) {
 			assert.Equal(t, "cannot parse JSON body: EOF\n", rw.Body.String())
 
 			body := `{"severity": "critical", "message": "test message"`
-			req = withPeerUsername(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), username)
+			req = makeAuthenticatedRequest(http.MethodPost, "/", strings.NewReader(body))
 			rw = httptest.NewRecorder()
 
 			l.ProcessEvent(rw, req)
@@ -69,7 +77,7 @@ func TestListener(t *testing.T) {
 			t.Parallel()
 
 			body := `{"severity": "critical","unknown_field": "value"}`
-			req := withPeerUsername(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), username)
+			req := makeAuthenticatedRequest(http.MethodPost, "/", strings.NewReader(body))
 			rw := httptest.NewRecorder()
 
 			l.ProcessEvent(rw, req)
@@ -146,26 +154,14 @@ func TestListener(t *testing.T) {
 }
 
 func makeTestListener(t *testing.T, useSocket bool, withCNSrc bool) *Listener {
-	var src *config.Source
-	if useSocket {
-		u, err := user.Current()
-		require.NoError(t, err)
-
-		src = &config.Source{
-			ListenerUsername: types.MakeString(u.Username),
-		}
-	} else {
-		hash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-		require.NoError(t, err)
-
-		src = &config.Source{
-			ListenerUsername:     types.MakeString("icingadb"),
-			ListenerPasswordHash: types.MakeString(string(hash)),
-		}
-	}
+	hash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
+	require.NoError(t, err)
 
 	rc := config.NewRuntimeConfig(testutils.GetTestLogging(t), nil)
-	rc.Sources = map[int64]*config.Source{1: src}
+	rc.Sources = map[int64]*config.Source{1: {
+		ListenerUsername:     types.MakeString("icingadb"),
+		ListenerPasswordHash: types.MakeString(string(hash)),
+	}}
 
 	if withCNSrc {
 		rc.Sources[2] = &config.Source{ClientCertificateSubject: types.MakeString("CN=icinga-source")}
@@ -178,12 +174,11 @@ func makeTestListener(t *testing.T, useSocket bool, withCNSrc bool) *Listener {
 	}
 }
 
-// withPeerUsername returns a copy of req with the given username injected into its context.
-func withPeerUsername(req *http.Request, username string) *http.Request {
-	setUser := func() (string, error) {
-		return username, nil
-	}
-	return req.WithContext(context.WithValue(req.Context(), peerUserLookupKey{}, peerUserLookupFunc(setUser)))
+// makeAuthenticatedRequest returns a request carrying the basic auth credentials of the test source.
+func makeAuthenticatedRequest(method, target string, body io.Reader) *http.Request {
+	req := httptest.NewRequest(method, target, body)
+	req.SetBasicAuth("icingadb", "secret")
+	return req
 }
 
 // makeRequestWithClientCert returns a POST request whose TLS state contains a verified client
@@ -203,63 +198,38 @@ func TestSourceFromAuthOrAbort(t *testing.T) {
 	t.Run("Socket", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("ValidCredsMatchingSource", func(t *testing.T) {
+		l := makeTestListener(t, true, false)
+
+		t.Run("CorrectCredentials", func(t *testing.T) {
 			t.Parallel()
 
-			l := makeTestListener(t, true, false)
-			src := l.runtimeConfig.Sources[1]
-			username := src.ListenerUsername.String
-			req := withPeerUsername(httptest.NewRequest(http.MethodPost, "/", nil), username)
+			req := makeAuthenticatedRequest(http.MethodPost, "/", nil)
 			rw := httptest.NewRecorder()
 
-			gotSrc := l.sourceFromAuthOrAbort(rw, req)
-			assert.NotNil(t, gotSrc)
-			assert.Same(t, src, gotSrc)
+			assert.Same(t, l.runtimeConfig.Sources[1], l.sourceFromAuthOrAbort(rw, req))
 		})
 
-		t.Run("ValidCredsNoMatchingSource", func(t *testing.T) {
+		t.Run("WrongPassword", func(t *testing.T) {
 			t.Parallel()
 
-			l := makeTestListener(t, true, false)
-			username := l.runtimeConfig.Sources[1].ListenerUsername.String
-			// Replace the source with one that has a different username.
-			l.runtimeConfig.Sources[1] = &config.Source{
-				ListenerUsername: types.MakeString("some-other-source"),
-			}
-			req := withPeerUsername(httptest.NewRequest(http.MethodPost, "/", nil), username)
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			req.SetBasicAuth("icingadb", "wrongpassword")
 			rw := httptest.NewRecorder()
 
-			gotSrc := l.sourceFromAuthOrAbort(rw, req)
-			assert.Nil(t, gotSrc)
+			assert.Nil(t, l.sourceFromAuthOrAbort(rw, req))
 			assert.Equal(t, http.StatusUnauthorized, rw.Code)
-			assert.Empty(t, rw.Header().Get("WWW-Authenticate"))
+			assert.NotEmpty(t, rw.Header().Get("WWW-Authenticate"))
 		})
 
-		t.Run("CredsWithUnknownUsername", func(t *testing.T) {
+		t.Run("MissingAuthHeader", func(t *testing.T) {
 			t.Parallel()
 
-			l := makeTestListener(t, true, false)
-			req := withPeerUsername(httptest.NewRequest(http.MethodPost, "/", nil), "unknown User")
-			rw := httptest.NewRecorder()
-
-			gotSrc := l.sourceFromAuthOrAbort(rw, req)
-
-			assert.Nil(t, gotSrc)
-			assert.Equal(t, http.StatusUnauthorized, rw.Code)
-			assert.Empty(t, rw.Header().Get("WWW-Authenticate"))
-		})
-
-		t.Run("NoCredsInContext", func(t *testing.T) {
-			t.Parallel()
-
-			l := makeTestListener(t, true, false)
 			req := httptest.NewRequest(http.MethodPost, "/", nil)
 			rw := httptest.NewRecorder()
 
-			gotSrc := l.sourceFromAuthOrAbort(rw, req)
-			assert.Nil(t, gotSrc)
+			assert.Nil(t, l.sourceFromAuthOrAbort(rw, req))
 			assert.Equal(t, http.StatusUnauthorized, rw.Code)
-			assert.Empty(t, rw.Header().Get("WWW-Authenticate"))
+			assert.NotEmpty(t, rw.Header().Get("WWW-Authenticate"))
 		})
 	})
 
