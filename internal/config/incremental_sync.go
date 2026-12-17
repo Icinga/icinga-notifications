@@ -126,6 +126,23 @@ func incrementalFetch[
 	return nil
 }
 
+// errUnknownRef indicates that a configuration element refers to another element missing from the RuntimeConfig.
+//
+// It is meant to be wrapped by the errors returned from incrementalApplyPending callback functions.
+// The missing element often failed to load itself, with that error already being logged, so this is usually only a consequential error.
+var errUnknownRef = errors.New("unknown reference")
+
+// determineLogLevel returns the level at which incrementalApplyPending should log the given error.
+//
+// This is zapcore.DebugLevel for errors wrapping errUnknownRef, as those are usually only consequential errors, and zapcore.ErrorLevel for all others.
+func determineLogLevel(err error) zapcore.Level {
+	if errors.Is(err, errUnknownRef) {
+		return zapcore.DebugLevel
+	}
+
+	return zapcore.ErrorLevel
+}
+
 // errRemoveAndAddInstead is a special non-error which might be expected from incrementalApplyPending's updateFn to
 // signal that the current element should be updated by being deleted through the deleteFn first and added again by the
 // createFn hook function.
@@ -203,7 +220,7 @@ func incrementalApplyPending[
 		} else if newT == nil {
 			logger := logger.With(zap.Object("deleted", oldT))
 			if err := deleteAction(id, oldT); err != nil {
-				logger.Errorw("Deleting configuration element failed", zap.Error(err))
+				logger.Logw(determineLogLevel(err), "Deleting configuration element failed", zap.Error(err))
 			} else {
 				logger.Debug("Deleted configuration element")
 			}
@@ -214,7 +231,7 @@ func incrementalApplyPending[
 				if err := updateFn(oldT, newT); errors.Is(err, errRemoveAndAddInstead) {
 					reAdd = true
 				} else if err != nil {
-					logger.Errorw("Updating callback failed", zap.Error(err))
+					logger.Logw(determineLogLevel(err), "Updating callback failed", zap.Error(err))
 					countErr++
 					continue
 				}
@@ -222,11 +239,11 @@ func incrementalApplyPending[
 			if reAdd {
 				logger.Debug("Invoking update by removing and re-adding element")
 				if err := deleteAction(id, oldT); err != nil {
-					logger.Errorw("Deleting the old element during re-adding failed", zap.Error(err))
+					logger.Logw(determineLogLevel(err), "Deleting the old element during re-adding failed", zap.Error(err))
 					continue
 				}
 				if err := createAction(id, newT); err != nil {
-					logger.Errorw("Creating the new element during re-adding failed", zap.Error(err))
+					logger.Logw(determineLogLevel(err), "Creating the new element during re-adding failed", zap.Error(err))
 					continue
 				}
 			}
@@ -235,7 +252,7 @@ func incrementalApplyPending[
 		} else {
 			logger := logger.With(zap.Object("new", newT))
 			if err := createAction(id, newT); err != nil {
-				logger.Errorw("Creating configuration element failed", zap.Error(err))
+				logger.Logw(determineLogLevel(err), "Creating configuration element failed", zap.Error(err))
 			} else {
 				logger.Debug("Created new configuration element")
 			}

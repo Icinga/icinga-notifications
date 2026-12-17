@@ -31,7 +31,7 @@ func (r *RuntimeConfig) applyPendingSchedules() {
 		func(newElement *recipient.Rotation) error {
 			schedule, ok := r.Schedules[newElement.ScheduleID]
 			if !ok {
-				return fmt.Errorf("rotation refers to unknown schedule %d", newElement.ScheduleID)
+				return fmt.Errorf("rotation refers to unknown schedule %d: %w", newElement.ScheduleID, errUnknownRef)
 			}
 
 			schedule.Rotations = append(schedule.Rotations, newElement)
@@ -70,7 +70,7 @@ func (r *RuntimeConfig) applyPendingSchedules() {
 		func(newElement *recipient.RotationMember) error {
 			rotation, ok := r.scheduleRotations[newElement.RotationID]
 			if !ok {
-				return fmt.Errorf("schedule rotation member refers unknown rotation %d", newElement.RotationID)
+				return fmt.Errorf("schedule rotation member refers unknown rotation %d: %w", newElement.RotationID, errUnknownRef)
 			}
 
 			rotation.Members = append(rotation.Members, newElement)
@@ -79,14 +79,14 @@ func (r *RuntimeConfig) applyPendingSchedules() {
 			if newElement.ContactID.Valid {
 				newElement.Contact, ok = r.Contacts[newElement.ContactID.Int64]
 				if !ok {
-					return fmt.Errorf("schedule rotation member refers unknown contact %d", newElement.ContactID.Int64)
+					return fmt.Errorf("schedule rotation member refers unknown contact %d: %w", newElement.ContactID.Int64, errUnknownRef)
 				}
 			}
 
 			if newElement.ContactGroupID.Valid {
 				newElement.ContactGroup, ok = r.Groups[newElement.ContactGroupID.Int64]
 				if !ok {
-					return fmt.Errorf("schedule rotation member refers unknown contact group %d", newElement.ContactGroupID.Int64)
+					return fmt.Errorf("schedule rotation member refers unknown contact group %d: %w", newElement.ContactGroupID.Int64, errUnknownRef)
 				}
 			}
 
