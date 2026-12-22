@@ -495,6 +495,8 @@ CREATE TABLE notification_history (
     schedule_id bigint,
     channel_id bigint NOT NULL,
     incident_id bigint,
+    rule_id bigint, -- The event rule this notification is attributed to, if any.
+    rule_entry_id bigint, -- The specific rule entry this notification is attributed to, if any.
     event_message longtext NOT NULL,
     event_summary longtext NOT NULL,
     state enum('sent', 'failed'),
