@@ -66,9 +66,6 @@ So at any time, only the active Icinga DB instance sends events, and it sends th
 on its own server. How both Icinga Notifications instances then share the work is described in the following
 [How Instances Work Together](#how-instances-work-together) section.
 
-If Icinga DB submits its events via a [Unix socket](03-Configuration.md#http-api-configuration), the Icinga DB OS user
-must have the same name on both servers, as it has to match the username configured for the source.
-
 In addition, Icinga Web 2, Icinga DB Web, and Icinga Notifications Web must be able to access the relational database
 as well as both Redis® instances, so that the web interface keeps working regardless of which server is down.
 

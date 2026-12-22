@@ -12,13 +12,12 @@ listener:
   #address: "localhost:5680"
 
   # Path to a Unix domain socket for local sources to submit events.
-  # When set, sources connecting via this socket identify themselves by username only; no password is required.
+  # Sources connecting via this socket authenticate with their username and password, like on a TCP listener.
   # This transport is recommended when the source and daemon run on the same host. Leave unset (the default) to disable.
   #socket: "/run/icinga/icinga-notifications.sock"
 
   # Permission bits for the Unix socket file, given as an octal. Defaults to "0660".
   # To restrict access to a specific OS group, set socket_group and leave this at "0660".
-  # Note: each source requires its own OS user, so "0600" (owner-only) would limit the socket to a single source.
   #socket_mode: "0660"
 
   # OS group to assign to the Unix socket file. When socket_mode grants group access (e.g. "0660"),

@@ -50,12 +50,6 @@ func (rw *responseWriter) WriteHeader(status int) {
 	rw.ResponseWriter.WriteHeader(status)
 }
 
-// peerUserLookupKey is the context key under which a [peerUserLookupFunc] is stored for Unix socket connections.
-type peerUserLookupKey struct{}
-
-// peerUserLookupFunc resolves the OS username of the peer process connected via a Unix domain socket.
-type peerUserLookupFunc func() (string, error)
-
 type Listener struct {
 	db            *database.DB
 	logger        *logging.Logger
@@ -257,41 +251,13 @@ func (l *Listener) initSocketServer(server *http.Server) (fn func() error, retEr
 		return nil, fmt.Errorf("cannot set permissions on unix socket %q: %w", path, err)
 	}
 
-	server.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
-		unixConn, ok := c.(*net.UnixConn)
-		if !ok {
-			l.logger.Fatalw("expected *net.UnixConn", zap.String("connection_type", fmt.Sprintf("%T", c)))
-		}
-
-		rawConn, err := unixConn.SyscallConn()
-		if err != nil {
-			l.logger.Fatalw("Cannot extract RawConnection", zap.Error(err))
-		}
-
-		lookUpUser := func() (string, error) {
-			uid, err := socketPeerUid(rawConn)
-			if err != nil {
-				return "", fmt.Errorf("cannot obtain peer credentials: %w", err)
-			}
-
-			u, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
-			if err != nil {
-				return "", fmt.Errorf("cannot obtain user id: %w", err)
-			}
-
-			return u.Username, nil
-		}
-
-		return context.WithValue(ctx, peerUserLookupKey{}, peerUserLookupFunc(lookUpUser))
-	}
-
 	l.logger.Infof("Starting listener on unix socket %s", path)
 
 	return func() error { return server.Serve(listener) }, nil
 }
 
-// sourceFromAuthOrAbort extracts a *config.Source from the request. For Unix socket connections, the source is looked
-// up by the OS username of the connecting process via peer credentials. For TCP connections, HTTP Basic Auth is used.
+// sourceFromAuthOrAbort extracts a *config.Source from the request. The source is identified either by the Subject of
+// a verified TLS client certificate or by HTTP Basic Auth credentials, regardless of the transport being used.
 // If no matching source is found, nil is returned and 401 is written to the response.
 func (l *Listener) sourceFromAuthOrAbort(w http.ResponseWriter, r *http.Request) (src *config.Source) {
 	var errMsg string
@@ -305,88 +271,54 @@ func (l *Listener) sourceFromAuthOrAbort(w http.ResponseWriter, r *http.Request)
 		return nil
 	}
 
-	if l.useSocket {
-		errMsg = "unix socket: "
-		value := r.Context().Value(peerUserLookupKey{})
-		if value == nil {
-			errMsg += "no lookup function present in context"
-			return errFunc(http.StatusUnauthorized, false)
+	authUser, authPass, authOk := r.BasicAuth()
+	if r.TLS != nil && len(r.TLS.VerifiedChains) > 0 {
+		errMsg = "tls cert: "
+		if authUser != "" || authPass != "" {
+			errMsg += " both client certificate and basic auth provided"
+			return errFunc(http.StatusBadRequest, false)
 		}
 
-		lookup, ok := value.(peerUserLookupFunc)
-		if !ok {
-			errMsg += "lookup function has wrong method signature"
-			return errFunc(http.StatusUnauthorized, false)
+		if len(r.TLS.VerifiedChains[0]) == 0 {
+			errMsg += "no verified chain found"
+			return errFunc(http.StatusUnauthorized, true)
 		}
 
-		username, err := lookup()
-		if err != nil {
-			errMsg += err.Error()
-			return errFunc(http.StatusUnauthorized, false)
+		clientCert := r.TLS.VerifiedChains[0][0]
+		if clientCert == nil {
+			errMsg += "no client certificate found"
+			return errFunc(http.StatusUnauthorized, true)
 		}
 
-		src = l.runtimeConfig.GetSourceByUsername(username)
+		src = l.runtimeConfig.GetSourceByClientCertSubject(clientCert.Subject.String())
 		if src == nil {
-			errMsg += fmt.Sprintf("system user %q is not registered as a source username", username)
-			return errFunc(http.StatusUnauthorized, false)
+			errMsg += "no matching source found"
+			return errFunc(http.StatusUnauthorized, true)
 		}
 
 		l.logger.Debugw(
-			"Source is authenticated via socket connection",
+			"Source is authenticated via a TLS client certificate",
 			zap.Object("source", src),
-			zap.String("username", username),
+			zap.String("common_name", clientCert.Subject.CommonName),
 		)
 	} else {
-		authUser, authPass, authOk := r.BasicAuth()
-		if r.TLS != nil && len(r.TLS.VerifiedChains) > 0 {
-			// if VerifiedChains isn't empty, the request doesn't fall back to basic auth
-			errMsg = "tls cert: "
-			if authUser != "" || authPass != "" {
-				errMsg += " both client certificate and basic auth provided"
-				return errFunc(http.StatusBadRequest, false)
-			}
-
-			if len(r.TLS.VerifiedChains[0]) == 0 {
-				errMsg += "no verified chain found"
-				return errFunc(http.StatusUnauthorized, true)
-			}
-
-			clientCert := r.TLS.VerifiedChains[0][0]
-			if clientCert == nil {
-				errMsg += "no client certificate found"
-				return errFunc(http.StatusUnauthorized, true)
-			}
-
-			src = l.runtimeConfig.GetSourceByClientCertSubject(clientCert.Subject.String())
-			if src == nil {
-				errMsg += "no matching source found"
-				return errFunc(http.StatusUnauthorized, true)
-			}
-
-			l.logger.Debugw(
-				"Source is authenticated via a TLS client certificate",
-				zap.Object("source", src),
-				zap.String("common_name", clientCert.Subject.CommonName),
-			)
-		} else {
-			errMsg = "basic auth: "
-			if !authOk {
-				errMsg += "missing or malformed basic auth credentials"
-				return errFunc(http.StatusUnauthorized, true)
-			}
-
-			src = l.runtimeConfig.GetSourceFromCredentials(authUser, authPass, l.logger)
-			if src == nil {
-				errMsg += "expected valid icinga-notifications source basic auth credentials"
-				return errFunc(http.StatusUnauthorized, true)
-			}
-
-			l.logger.Debugw(
-				"Source is authenticated via HTTP Basic Auth",
-				zap.Object("source", src),
-				zap.String("username", authUser),
-			)
+		errMsg = "basic auth: "
+		if !authOk {
+			errMsg += "missing or malformed basic auth credentials"
+			return errFunc(http.StatusUnauthorized, true)
 		}
+
+		src = l.runtimeConfig.GetSourceFromCredentials(authUser, authPass, l.logger)
+		if src == nil {
+			errMsg += "expected valid icinga-notifications source basic auth credentials"
+			return errFunc(http.StatusUnauthorized, true)
+		}
+
+		l.logger.Debugw(
+			"Source is authenticated via HTTP Basic Auth",
+			zap.Object("source", src),
+			zap.String("username", authUser),
+		)
 	}
 
 	return src
